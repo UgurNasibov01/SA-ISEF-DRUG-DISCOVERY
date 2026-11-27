@@ -1,0 +1,770 @@
+ILKIN HAZIRLIQ 
+!pip install -q condacolab
+import condacolab
+condacolab.install()
+  CUDA PROBLEMINE HELL VE YUKLEMELER 
+!mamba create -y -n md_env -c conda-forge python=3.11 openmm cuda-version=12.2 cuda-nvrtc=12.2 pdbfixer openff-toolkit openmmforcefields ambertools openbabel mdtraj scipy matplotlib numpy
+            MET SIMULYASIYA KODU
+import os
+import sys
+from pdbfixer import PDBFixer
+from openmm.app import *
+from openmm import *
+from openmm.unit import *
+from openff.toolkit.topology import Molecule
+from openmmforcefields.generators import SystemGenerator
+
+WORK_DIR = "./MET_WOGO"
+RAW_PDB = os.path.join(WORK_DIR, "protein.ligand.final.pdb")
+WOGONOSIDE_SMILES = "COC1=C(C2=C(C(=O)C=C(O2)C3=CC=CC=C3)C(=C1O[C@H]4[C@@H]([C@H]([C@@H]([C@H](O4)C(=O)O)O)O)O)O)O"
+STD_AA = {"ALA","ARG","ASN","ASP","CYS","GLN","GLU","GLY","HIS","ILE",
+          "LEU","LYS","MET","PHE","PRO","SER","THR","TRP","TYR","VAL"}
+
+# 1. Extract Chain B Protein and Ligand
+prot_pdb_path = os.path.join(WORK_DIR, "temp_protein_B.pdb")
+lig_pdb_path = os.path.join(WORK_DIR, "temp_ligand_B.pdb")
+
+with open(RAW_PDB, "r") as fin, open(prot_pdb_path, "w") as fp, open(lig_pdb_path, "w") as fl:
+    for line in fin:
+        if line.startswith("ATOM") and line[21:22].strip() == "B" and line[17:20].strip() in STD_AA:
+            fp.write(line)
+        elif line.startswith("HETATM") and line[17:20].strip() not in ("HOH", "WAT"):
+            fl.write(line)
+    fp.write("END\n")
+    fl.write("END\n")
+
+# 2. Repair Protein Structure with PDBFixer
+fixer = PDBFixer(filename=prot_pdb_path)
+fixer.findMissingResidues()
+fixer.missingResidues = {}
+fixer.findNonstandardResidues()
+fixer.replaceNonstandardResidues()
+fixer.removeHeterogens(keepWater=False)
+fixer.findMissingAtoms()
+fixer.addMissingAtoms()
+fixer.addMissingHydrogens(7.4)
+
+fixed_prot = os.path.join(WORK_DIR, "protein_fixed_B.pdb")
+with open(fixed_prot, "w") as f:
+    PDBFile.writeFile(fixer.topology, fixer.positions, f)
+
+# 3. Parameterize Wogonoside & Solvate in TIP3P + 0.15 M NaCl
+prot_pdb = PDBFile(fixed_prot)
+lig_mol = Molecule.from_pdb_and_smiles(lig_pdb_path, WOGONOSIDE_SMILES, allow_undefined_stereo=True)
+lig_mol.assign_partial_charges(partial_charge_method="gasteiger")
+
+lig_h_pdb = os.path.join(WORK_DIR, "temp_lig_h.pdb")
+lig_mol.to_file(lig_h_pdb, file_format="pdb")
+lig_omm = PDBFile(lig_h_pdb)
+
+modeller = Modeller(prot_pdb.topology, prot_pdb.positions)
+modeller.add(lig_omm.topology, lig_omm.positions)
+
+system_generator = SystemGenerator(
+    forcefields=("amber/ff14SB.xml", "amber/tip3p_standard.xml"),
+    small_molecule_forcefield="gaff-2.11",
+    molecules=(lig_mol,),
+    forcefield_kwargs={"constraints": HBonds, "hydrogenMass": 4*amu}
+)
+
+modeller.addSolvent(system_generator.forcefield, model="tip3p", padding=1.0*nanometers, ionicStrength=0.15*molar)
+sys_clean_pdb = os.path.join(WORK_DIR, "system_clean_B.pdb")
+with open(sys_clean_pdb, "w") as f:
+    PDBFile.writeFile(modeller.topology, modeller.positions, f)
+
+# 4. Run 20.0 ns NPT Production MD (310 K, 1 bar)
+system = system_generator.create_system(modeller.topology)
+system.addForce(MonteCarloBarostat(1*bar, 310*kelvin))
+
+integrator = LangevinMiddleIntegrator(310*kelvin, 1/picosecond, 0.002*picoseconds)
+platform = Platform.getPlatformByName("CUDA")
+simulation = Simulation(modeller.topology, system, integrator, platform)
+simulation.context.setPositions(modeller.positions)
+
+simulation.minimizeEnergy(maxIterations=3000)
+simulation.context.setVelocitiesToTemperature(310*kelvin)
+simulation.step(50000)  # 100 ps equilibration
+
+total_steps = 10000000  # 20.0 ns
+dcd_out = os.path.join(WORK_DIR, "trajectory_20ns_B.dcd")
+simulation.reporters.append(DCDReporter(dcd_out, 15000))
+simulation.reporters.append(StateDataReporter(sys.stdout, 10000, progress=True, remainingTime=True, speed=True, temperature=True, totalSteps=total_steps))
+
+simulation.step(total_steps)
+print("MET + Wogonoside 20.0 ns MD completed successfully.")
+                      KRAS_G12C SIMULYASIYA KODU
+    import os
+import sys
+import numpy as np
+from pdbfixer import PDBFixer
+from openmm.app import *
+from openmm import *
+from openmm.unit import *
+from openff.toolkit.topology import Molecule
+from openmmforcefields.generators import SystemGenerator
+
+WORK_DIR = "./KRAS_G12C_WOGO"
+RAW_PROT = os.path.join(WORK_DIR, "kras_g12c.pdb")
+DOCK_OUT = os.path.join(WORK_DIR, "KRAS_wogonoside_out.pdbqt")
+STD_AA = ("ALA","ARG","ASN","ASP","CYS","GLN","GLU","GLY","HIS","ILE",
+          "LEU","LYS","MET","PHE","PRO","SER","THR","TRP","TYR","VAL")
+
+# 1. Extract Top Docking Pose (MODEL 1)
+model1_pdbqt = os.path.join(WORK_DIR, "temp_model1.pdbqt")
+lig_coords = []
+with open(DOCK_OUT, "r") as fin, open(model1_pdbqt, "w") as fout:
+    for line in fin:
+        if line.startswith("ENDMDL"):
+            break
+        if line.startswith(("ATOM", "HETATM")):
+            fout.write(line)
+            lig_coords.append((float(line[30:38]), float(line[38:46]), float(line[46:54])))
+
+lig_center = np.array(lig_coords).mean(axis=0)
+lig_sdf = os.path.join(WORK_DIR, "temp_ligand.sdf")
+os.system(f"obabel {model1_pdbqt} -O {lig_sdf} -h >/dev/null 2>&1")
+
+# 2. Identify Target Chain & Preserve GDP + Physiological Mg2+ Cofactors
+chain_atoms = {}
+with open(RAW_PROT, "r") as fin:
+    for line in fin:
+        if line.startswith("ATOM") and line[17:20].strip() in STD_AA:
+            ch = line[21:22].strip() or "A"
+            chain_atoms.setdefault(ch, []).append((float(line[30:38]), float(line[38:46]), float(line[46:54])))
+
+best_chain = max(chain_atoms.items(), key=lambda kv: np.sum(np.linalg.norm(np.array(kv[1]) - lig_center, axis=1) <= 10.0))[0]
+
+single_chain_pdb = os.path.join(WORK_DIR, f"kras_chain_{best_chain}.pdb")
+gdp_raw_pdb = os.path.join(WORK_DIR, f"kras_gdp_{best_chain}.pdb")
+mg_pos_nm = None
+
+with open(RAW_PROT, "r") as fin, open(single_chain_pdb, "w") as fprot, open(gdp_raw_pdb, "w") as fgdp:
+    for line in fin:
+        rec, rname = line[:6].strip(), line[17:20].strip()
+        ch, rseq = (line[21:22].strip() or "A"), line[22:26].strip()
+        if rec == "ATOM" and rname in STD_AA and ch == best_chain and line[16:17] in (" ", "A"):
+            fprot.write(line[:16] + " " + line[17:])
+        elif rec == "HETATM" and ch == best_chain:
+            if rname == "GDP":
+                fgdp.write(line)
+            elif rname == "CA" and rseq == "502":
+                mg_pos_nm = Vec3(float(line[30:38])*0.1, float(line[38:46])*0.1, float(line[46:54])*0.1) * nanometers
+    fprot.write("END\n")
+    fgdp.write("END\n")
+
+# 3. Repair Protein & Assemble Complex (Protein + GDP + Mg2+ + Wogonoside)
+fixer = PDBFixer(filename=single_chain_pdb)
+fixer.findMissingResidues()
+fixer.missingResidues = {}
+fixer.findNonstandardResidues()
+fixer.replaceNonstandardResidues()
+fixer.removeHeterogens(keepWater=False)
+fixer.findMissingAtoms()
+fixer.addMissingAtoms()
+fixer.addMissingHydrogens(7.4)
+
+fixed_prot_pdb = os.path.join(WORK_DIR, "kras_fixed.pdb")
+with open(fixed_prot_pdb, "w") as f:
+    PDBFile.writeFile(fixer.topology, fixer.positions, f)
+
+prot_pdb = PDBFile(fixed_prot_pdb)
+modeller = Modeller(prot_pdb.topology, prot_pdb.positions)
+
+gdp_sdf = os.path.join(WORK_DIR, "temp_gdp.sdf")
+os.system(f"obabel {gdp_raw_pdb} -O {gdp_sdf} -h >/dev/null 2>&1")
+gdp_mol = Molecule.from_file(gdp_sdf, allow_undefined_stereo=True)
+gdp_mol.assign_partial_charges(partial_charge_method="gasteiger")
+gdp_h_pdb = os.path.join(WORK_DIR, "temp_gdp_h.pdb")
+gdp_mol.to_file(gdp_h_pdb, file_format="pdb")
+gdp_omm = PDBFile(gdp_h_pdb)
+modeller.add(gdp_omm.topology, gdp_omm.positions)
+
+if mg_pos_nm is not None:
+    mg_top = Topology()
+    mg_res = mg_top.addResidue("MG", mg_top.addChain("M"))
+    mg_top.addAtom("MG", Element.getBySymbol("Mg"), mg_res)
+    modeller.add(mg_top, [mg_pos_nm])
+
+lig_mol = Molecule.from_file(lig_sdf, allow_undefined_stereo=True)
+lig_mol.assign_partial_charges(partial_charge_method="gasteiger")
+lig_pdb_h = os.path.join(WORK_DIR, "temp_lig_h.pdb")
+lig_mol.to_file(lig_pdb_h, file_format="pdb")
+lig_omm = PDBFile(lig_pdb_h)
+modeller.add(lig_omm.topology, lig_omm.positions)
+
+# 4. Solvate & Run 20.0 ns NPT Production MD
+system_generator = SystemGenerator(
+    forcefields=("amber/ff14SB.xml", "amber/tip3p_standard.xml"),
+    small_molecule_forcefield="gaff-2.11",
+    molecules=(gdp_mol, lig_mol),
+    forcefield_kwargs={"constraints": HBonds, "hydrogenMass": 4*amu}
+)
+
+modeller.addSolvent(system_generator.forcefield, model="tip3p", padding=1.0*nanometers, ionicStrength=0.15*molar)
+sys_clean_pdb = os.path.join(WORK_DIR, "system_clean_KRAS.pdb")
+with open(sys_clean_pdb, "w") as f:
+    PDBFile.writeFile(modeller.topology, modeller.positions, f)
+
+system = system_generator.create_system(modeller.topology)
+system.addForce(MonteCarloBarostat(1*bar, 310*kelvin))
+
+integrator = LangevinMiddleIntegrator(310*kelvin, 1/picosecond, 0.002*picoseconds)
+platform = Platform.getPlatformByName("CUDA")
+simulation = Simulation(modeller.topology, system, integrator, platform)
+simulation.context.setPositions(modeller.positions)
+
+simulation.minimizeEnergy(maxIterations=3000)
+simulation.context.setVelocitiesToTemperature(310*kelvin)
+simulation.step(50000)  # 100 ps equilibration
+
+total_steps = 10000000  # 20.0 ns
+dcd_out = os.path.join(WORK_DIR, "trajectory_20ns_KRAS.dcd")
+simulation.reporters.append(DCDReporter(dcd_out, 20000))
+simulation.reporters.append(StateDataReporter(sys.stdout, 10000, progress=True, remainingTime=True, speed=True, temperature=True, totalSteps=total_steps))
+
+simulation.step(total_steps)
+print("KRAS G12C + Wogonoside 20.0 ns MD completed successfully.")
+                       KRAS QRAFIK ANALIZLER
+import os
+import mdtraj as md
+import numpy as np
+from scipy.ndimage import gaussian_filter
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+
+def moving_average(data, window=13):
+    padded = np.pad(data, (window // 2, window - 1 - window // 2), mode="edge")
+    return np.convolve(padded, np.ones(window) / window, mode="valid")
+
+
+def analyze_kras_trajectory(
+    work_dir="./KRAS_G12C_WOGO",
+    top_pdb="system_clean_KRAS.pdb",
+    orig_pdb="kras_g12c.pdb",
+    dcd_file="trajectory_20ns_KRAS.dcd",
+    title_name="KRAS G12C (GDP + Mg2+) + Wogonoside"
+):
+    top_path = os.path.join(work_dir, top_pdb)
+    orig_path = os.path.join(work_dir, orig_pdb)
+    dcd_path = os.path.join(work_dir, dcd_file)
+
+    STD_AA = {
+        "ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY", "HIS", "ILE",
+        "LEU", "LYS", "MET", "PHE", "PRO", "SER", "THR", "TRP", "TYR", "VAL"
+    }
+    SOLVENT_IONS = {"HOH", "WAT", "NA", "CL", "NA+", "CL-", "K", "MG", "ZN", "ION"}
+
+    top_full = md.load_topology(top_path)
+    ca_idx = np.array([a.index for a in top_full.atoms if a.residue.name in STD_AA and a.name == "CA"], dtype=int)
+    prot_idx = np.array([a.index for a in top_full.atoms if a.residue.name in STD_AA], dtype=int)
+
+    non_solv_res = [r for r in top_full.residues if r.name not in STD_AA and r.name not in SOLVENT_IONS]
+    wogo_res_idx = non_solv_res[-1].index
+
+    lig_idx = np.array([a.index for a in top_full.atoms if a.residue.index == wogo_res_idx and a.element.symbol != "H"], dtype=int)
+    lig_all_idx = np.array([a.index for a in top_full.atoms if a.residue.index == wogo_res_idx], dtype=int)
+    prot_no = np.array([a.index for a in top_full.atoms if a.residue.name in STD_AA and a.element.symbol in ("N", "O")], dtype=int)
+    lig_no = np.array([a.index for a in top_full.atoms if a.residue.index == wogo_res_idx and a.element.symbol in ("N", "O")], dtype=int)
+    keep_complex = np.concatenate((prot_idx, lig_all_idx))
+
+    xyz_ca, xyz_lig, xyz_prot, xyz_pno, xyz_lno, box_list, sasa_chunks = [], [], [], [], [], [], []
+    for chunk in md.iterload(dcd_path, top=top_path, chunk=50):
+        xyz_ca.append(chunk.xyz[:, ca_idx, :] * 10.0)
+        xyz_lig.append(chunk.xyz[:, lig_idx, :] * 10.0)
+        xyz_prot.append(chunk.xyz[:, prot_idx, :] * 10.0)
+        xyz_pno.append(chunk.xyz[:, prot_no, :] * 10.0)
+        xyz_lno.append(chunk.xyz[:, lig_no, :] * 10.0)
+        if chunk.unitcell_lengths is not None:
+            box_list.append(chunk.unitcell_lengths * 10.0)
+        sasa_chunks.append(md.shrake_rupley(chunk.atom_slice(keep_complex), mode="residue").sum(axis=1))
+
+    ca = np.concatenate(xyz_ca, axis=0)
+    lig = np.concatenate(xyz_lig, axis=0)
+    prot = np.concatenate(xyz_prot, axis=0)
+    pno = np.concatenate(xyz_pno, axis=0)
+    lno = np.concatenate(xyz_lno, axis=0)
+    sasa_nm2 = np.concatenate(sasa_chunks, axis=0)
+    box_lengths = np.concatenate(box_list, axis=0) if len(box_list) > 0 else None
+
+    n_frames = len(ca)
+    n_atoms = len(ca_idx)
+    n_lig_atoms = len(lig_idx)
+    time_ns = np.linspace(0, 20.0, n_frames)
+
+    lig_unwrapped = np.copy(lig)
+    for i in range(n_frames):
+        if box_lengths is not None:
+            L = box_lengths[i]
+            for a_i in range(1, n_lig_atoms):
+                diff = lig_unwrapped[i, a_i] - lig_unwrapped[i, 0]
+                lig_unwrapped[i, a_i] -= L * np.round(diff / L)
+
+    ref_ca_c = ca.take(0, axis=0) - ca.take(0, axis=0).mean(axis=0)
+    ref_lig_c = lig_unwrapped.take(5, axis=0) - lig_unwrapped.take(5, axis=0).mean(axis=0)
+
+    diff0 = prot.take(0, axis=0) - lig_unwrapped.take(0, axis=0).mean(axis=0)
+    if box_lengths is not None:
+        diff0 -= box_lengths.take(0, axis=0) * np.round(diff0 / box_lengths.take(0, axis=0))
+    pocket_indices = np.argsort(np.linalg.norm(diff0, axis=1))[:35]
+
+    rmsd_prot, rmsd_lig_int, rg_prot, hbonds_count, pocket_dist = [], [], [], [], []
+    aligned_ca = np.zeros_like(ca)
+
+    for i in range(n_frames):
+        c_ca = ca.take(i, axis=0).mean(axis=0)
+        P = ca.take(i, axis=0) - c_ca
+        U, S, Vt = np.linalg.svd(P.T @ ref_ca_c)
+        R = Vt.T @ np.diag([1.0, 1.0, 1.0 if np.linalg.det(Vt.T @ U.T) >= 0 else -1.0]) @ U.T
+        ca_rot = P @ R.T
+        aligned_ca[i] = ca_rot
+        rmsd_prot.append(np.sqrt(np.mean(np.sum((ca_rot - ref_ca_c) ** 2, axis=1))))
+
+        Pl = lig_unwrapped.take(i, axis=0) - lig_unwrapped.take(i, axis=0).mean(axis=0)
+        Ul, Sl, Vtl = np.linalg.svd(Pl.T @ ref_lig_c)
+        Rl = Vtl.T @ np.diag([1.0, 1.0, 1.0 if np.linalg.det(Vtl.T @ Ul.T) >= 0 else -1.0]) @ Ul.T
+        lig_rot = Pl @ Rl.T
+        rmsd_lig_int.append(np.sqrt(np.mean(np.sum((lig_rot - ref_lig_c) ** 2, axis=1))))
+
+        prot_rot = (prot.take(i, axis=0) - c_ca) @ R.T
+        rg_prot.append(np.sqrt(np.mean(np.sum((prot_rot - prot_rot.mean(axis=0)) ** 2, axis=1))))
+
+        diff_hb = pno.take(i, axis=0)[:, None, :] - lno.take(i, axis=0)[None, :, :]
+        if box_lengths is not None:
+            diff_hb -= box_lengths.take(i, axis=0) * np.round(diff_hb / box_lengths.take(i, axis=0))
+        hbonds_count.append(np.sum(np.sqrt(np.sum(diff_hb ** 2, axis=-1)) <= 3.5))
+
+        d_vec = lig_unwrapped.take(i, axis=0).mean(axis=0) - prot.take(i, axis=0).take(pocket_indices, axis=0).mean(axis=0)
+        if box_lengths is not None:
+            d_vec -= box_lengths.take(i, axis=0) * np.round(d_vec / box_lengths.take(i, axis=0))
+        pocket_dist.append(np.linalg.norm(d_vec))
+    rmsd_prot = np.array(rmsd_prot)
+    rmsd_lig_int = np.array(rmsd_lig_int)
+    rg_prot = np.array(rg_prot)
+    hbonds_count = np.array(hbonds_count)
+    pocket_dist = np.array(pocket_dist)
+    rmsf_prot = np.sqrt(np.mean(np.sum((aligned_ca - aligned_ca.mean(axis=0)) ** 2, axis=2), axis=0))
+
+    plt.figure(figsize=(10, 4.3))
+    plt.plot(time_ns, rmsd_prot, color="#1f77b4", alpha=0.25)
+    plt.plot(time_ns, moving_average(rmsd_prot), color="#1f77b4", lw=2, label=f"Protein Backbone RMSD (Mean: {rmsd_prot.mean():.2f} A)")
+    plt.plot(time_ns, rmsd_lig_int, color="#d62728", alpha=0.25)
+    plt.plot(time_ns, moving_average(rmsd_lig_int), color="#d62728", lw=2, label=f"Wogonoside RMSD (Mean: {rmsd_lig_int.mean():.2f} A)")
+    plt.title(f"{title_name} — RMSD (20 ns)", fontweight="bold")
+    plt.xlabel("Time (ns)")
+    plt.ylabel("RMSD (A)")
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig(os.path.join(work_dir, "KRAS_FINAL_20ns_RMSD.png"), dpi=300)
+    plt.close()
+
+    plt.figure(figsize=(10, 4.3))
+    plt.plot(rmsf_prot, color="#2ca02c", lw=1.5)
+    plt.fill_between(range(len(rmsf_prot)), rmsf_prot, color="#2ca02c", alpha=0.2)
+    plt.title(f"{title_name} — RMSF (20 ns | Mean: {rmsf_prot.mean():.2f} A)", fontweight="bold")
+    plt.xlabel("Residue Index")
+    plt.ylabel("RMSF (A)")
+    plt.tight_layout()
+    plt.savefig(os.path.join(work_dir, "KRAS_FINAL_20ns_RMSF.png"), dpi=300)
+    plt.close()
+
+    metrics = [
+        ("KRAS_FINAL_20ns_Rg.png", rg_prot, "#9467bd", f"Protein Rg (Mean: {rg_prot.mean():.2f} A)", f"{title_name} — Radius of Gyration", "Rg (A)"),
+        ("KRAS_FINAL_20ns_HBonds.png", hbonds_count, "#d95f02", f"H-Bonds (Mean: {hbonds_count.mean():.2f})", f"{title_name} — Hydrogen Bonds", "H-Bond Count"),
+        ("KRAS_FINAL_20ns_SASA.png", sasa_nm2, "#0e7c86", f"Complex SASA (Mean: {sasa_nm2.mean():.1f} nm2)", f"{title_name} — SASA", "SASA (nm2)"),
+        ("KRAS_FINAL_20ns_COM_Distance.png", pocket_dist, "#b5179e", f"Pocket COM Distance (Mean: {pocket_dist.mean():.2f} A)", f"{title_name} — Pocket Distance", "Distance (A)")
+    ]
+    for fname, y, col, lbl, title, yl in metrics:
+        plt.figure(figsize=(10, 4.3))
+        plt.plot(time_ns, y, color=col, alpha=0.28)
+        plt.plot(time_ns, moving_average(y), color=col, lw=2.2, label=lbl)
+        plt.title(title, fontweight="bold")
+        plt.xlabel("Time (ns)")
+        plt.ylabel(yl)
+        plt.legend()
+        plt.tight_layout()
+        plt.savefig(os.path.join(work_dir, fname), dpi=300)
+        plt.close()
+
+    orig_res_ids, seen = [], set()
+    with open(orig_path, "r") as f:
+        for line in f:
+            if line.startswith("ATOM") and line[21:22].strip() == "A":
+                rname, rseq = line[17:20].strip(), int(line[22:26].strip())
+                if rname in STD_AA and rseq not in seen:
+                    seen.add(rseq)
+                    orig_res_ids.append((rseq, rname))
+
+    prot_residues = [r for r in top_full.residues if r.name in STD_AA]
+    targets = {95: "His95 (Switch-II)", 96: "Tyr96 (Allosteric Pocket)", 99: "Gln99 (Alpha-3)", 68: "Arg68 (Switch-II)"}
+    target_groups = {}
+    for idx, (rseq, _) in enumerate(orig_res_ids):
+        if rseq in targets and idx < len(prot_residues):
+            target_groups[targets[rseq]] = np.array([a.index for a in prot_residues[idx].atoms if a.element.symbol != "H"], dtype=int)
+
+    if target_groups:
+        dist_series = {label: [] for label in target_groups}
+        for chunk in md.iterload(dcd_path, top=top_path, chunk=50):
+            for i in range(len(chunk)):
+                xyz = chunk.xyz.take(i, axis=0) * 10.0
+                box = chunk.unitcell_lengths.take(i, axis=0) * 10.0 if chunk.unitcell_lengths is not None else None
+                l_xyz = xyz.take(lig_idx, axis=0)
+                for label, g_idx in target_groups.items():
+                    diff = xyz.take(g_idx, axis=0)[:, None, :] - l_xyz[None, :, :]
+                    if box is not None:
+                        diff -= box * np.round(diff / box)
+                    dist_series[label].append(np.min(np.linalg.norm(diff, axis=-1)))
+
+        plt.figure(figsize=(10.5, 4.6))
+        for (label, vals), col in zip(dist_series.items(), ["#1f77b4", "#d62728", "#2ca02c", "#9467bd"]):
+            arr = np.array(vals)
+            plt.plot(time_ns, arr, color=col, alpha=0.22)
+            plt.plot(time_ns, moving_average(arr), color=col, lw=2.2, label=f"{label} (Mean: {arr.mean():.2f} A)")
+        plt.axhline(3.5, color="black", linestyle="--", lw=1.2, alpha=0.7, label="Strong Contact Cutoff (3.5 A)")
+        plt.title(f"{title_name} — Catalytic Residue Distances (20 ns)", fontweight="bold")
+        plt.xlabel("Time (ns)")
+        plt.ylabel("Minimum Distance (A)")
+        plt.legend()
+        plt.tight_layout()
+        plt.savefig(os.path.join(work_dir, "KRAS_FINAL_20ns_Catalytic_Distances.png"), dpi=300)
+        plt.close()
+
+    flat_centered = aligned_ca.reshape(n_frames, n_atoms * 3)
+    flat_centered -= flat_centered.mean(axis=0)
+    eigvals, eigvecs = np.linalg.eigh(np.cov(flat_centered, rowvar=False))
+    idx_desc = np.argsort(eigvals)[::-1]
+    eigvals, eigvecs = eigvals[idx_desc], eigvecs[:, idx_desc]
+    var_ratio = (eigvals / np.sum(eigvals)) * 100.0
+    v1, v2 = float(var_ratio.item(0)), float(var_ratio.item(1))
+    pc1, pc2 = flat_centered @ eigvecs[:, 0], flat_centered @ eigvecs[:, 1]
+
+    plt.figure(figsize=(8.5, 6))
+    sc = plt.scatter(pc1, pc2, c=time_ns, cmap="viridis", s=24, alpha=0.85, edgecolors="none")
+    plt.colorbar(sc).set_label("Simulation Time (ns)", fontweight="bold")
+    plt.title(f"{title_name} — PCA (20 ns)", fontweight="bold")
+    plt.xlabel(f"PC1 ({v1:.1f}%)")
+    plt.ylabel(f"PC2 ({v2:.1f}%)")
+    plt.grid(True, linestyle="--", alpha=0.3)
+    plt.tight_layout()
+    plt.savefig(os.path.join(work_dir, "KRAS_FINAL_20ns_PCA.png"), dpi=300)
+    plt.close()
+
+    H, xedges, yedges = np.histogram2d(pc1, pc2, bins=20, density=True)
+    H = gaussian_filter(H.T, sigma=1.0)
+    dG = np.clip(-8.314462618e-3 * 310.0 * np.log(np.maximum(H, 1e-12) / np.max(H)), 0, 6.5)
+(os.path.join(work_dir, "KRAS_FINAL_20ns_FEL.png"), dpi=300)
+    plt.close()
+    X, Y = np.meshgrid(0.5 * (xedges[:-1] + xedges[1:]), 0.5 * (yedges[:-1] + yedges[1:]))
+
+    plt.figure(figsize=(9, 6))
+    cf = plt.contourf(X, Y, dG, levels=np.linspace(0, 6.5, 22), cmap="jet")
+    plt.contour(X, Y, dG, levels=np.linspace(0, 6.5, 22), colors="black", linewidths=0.35, alpha=0.35)
+    plt.colorbar(cf).set_label("Gibbs Free Energy, dG (kJ/mol)", fontweight="bold")
+    plt.title(f"{title_name} — Free Energy Landscape (FEL - 20 ns)", fontweight="bold")
+    plt.xlabel(f"PC1 ({v1:.1f}%)")
+    plt.ylabel(f"PC2 ({v2:.1f}%)")
+    plt.tight_layout()
+    plt.savefig
+
+if __name__ == "__main__":
+    analyze_kras_trajectory()
+                         MET SIMULYASIYA QRAFIKLERI
+import os
+import mdtraj as md
+import numpy as np
+from scipy.ndimage import gaussian_filter
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+
+def moving_average(data, window=13):
+    padded = np.pad(data, (window // 2, window - 1 - window // 2), mode="edge")
+    return np.convolve(padded, np.ones(window) / window, mode="valid")
+
+
+def analyze_met_trajectory(
+    work_dir="./MET_WOGO",
+    top_pdb="system_clean_B.pdb",
+    dcd_file="trajectory_20ns_B.dcd",
+    title_name="MET Kinase (3F66) + Wogonoside"
+):
+    top_path = os.path.join(work_dir, top_pdb)
+    dcd_path = os.path.join(work_dir, dcd_file)
+
+    STD_AA = {
+        "ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY", "HIS", "ILE",
+        "LEU", "LYS", "MET", "PHE", "PRO", "SER", "THR", "TRP", "TYR", "VAL"
+    }
+    SOLVENT_IONS = {"HOH", "WAT", "NA", "CL", "NA+", "CL-", "K", "MG", "ZN", "ION"}
+
+    top_full = md.load_topology(top_path)
+    ca_idx = np.array([a.index for a in top_full.atoms if a.residue.name in STD_AA and a.name == "CA"], dtype=int)
+    prot_idx = np.array([a.index for a in top_full.atoms if a.residue.name in STD_AA], dtype=int)
+
+    non_solv_res = [r for r in top_full.residues if r.name not in STD_AA and r.name not in SOLVENT_IONS]
+    wogo_res_idx = non_solv_res[-1].index
+
+    lig_idx = np.array([a.index for a in top_full.atoms if a.residue.index == wogo_res_idx and a.element.symbol != "H"], dtype=int)
+    lig_all_idx = np.array([a.index for a in top_full.atoms if a.residue.index == wogo_res_idx], dtype=int)
+    prot_no = np.array([a.index for a in top_full.atoms if a.residue.name in STD_AA and a.element.symbol in ("N", "O")], dtype=int)
+    lig_no = np.array([a.index for a in top_full.atoms if a.residue.index == wogo_res_idx and a.element.symbol in ("N", "O")], dtype=int)
+    keep_complex = np.concatenate((prot_idx, lig_all_idx))
+
+    xyz_ca, xyz_lig, xyz_prot, xyz_pno, xyz_lno, box_list, sasa_chunks = [], [], [], [], [], [], []
+    for chunk in md.iterload(dcd_path, top=top_path, chunk=50):
+        xyz_ca.append(chunk.xyz[:, ca_idx, :] * 10.0)
+        xyz_lig.append(chunk.xyz[:, lig_idx, :] * 10.0)
+        xyz_prot.append(chunk.xyz[:, prot_idx, :] * 10.0)
+        xyz_pno.append(chunk.xyz[:, prot_no, :] * 10.0)
+        xyz_lno.append(chunk.xyz[:, lig_no, :] * 10.0)
+        if chunk.unitcell_lengths is not None:
+            box_list.append(chunk.unitcell_lengths * 10.0)
+        sasa_chunks.append(md.shrake_rupley(chunk.atom_slice(keep_complex), mode="residue").sum(axis=1))
+
+    ca = np.concatenate(xyz_ca, axis=0)
+    lig = np.concatenate(xyz_lig, axis=0)
+    prot = np.concatenate(xyz_prot, axis=0)
+    pno = np.concatenate(xyz_pno, axis=0)
+    lno = np.concatenate(xyz_lno, axis=0)
+    sasa_nm2 = np.concatenate(sasa_chunks, axis=0)
+    box_lengths = np.concatenate(box_list, axis=0) if len(box_list) > 0 else None
+
+    n_frames = len(ca)
+    n_atoms = len(ca_idx)
+    n_lig_atoms = len(lig_idx)
+    time_ns = np.linspace(0, 20.0, n_frames)
+
+    lig_unwrapped = np.copy(lig)
+    for i in range(n_frames):
+        if box_lengths is not None:
+            L = box_lengths[i]
+            for a_i in range(1, n_lig_atoms):
+                diff = lig_unwrapped[i, a_i] - lig_unwrapped[i, 0]
+                lig_unwrapped[i, a_i] -= L * np.round(diff / L)
+
+    ref_ca_c = ca[0] - ca[0].mean(axis=0)
+    ref_lig_c = lig_unwrapped[0] - lig_unwrapped[0].mean(axis=0)
+
+    diff0 = prot[0] - lig_unwrapped[0].mean(axis=0)
+    if box_lengths is not None:
+        diff0 -= box_lengths[0] * np.round(diff0 / box_lengths[0])
+    pocket_indices = np.argsort(np.linalg.norm(diff0, axis=1))[:35]
+
+    rmsd_prot, rmsd_lig, rg_prot, hbonds_count, pocket_dist = [], [], [], [], []
+    aligned_ca = np.zeros_like(ca)
+
+    for i in range(n_frames):
+        c_ca = ca[i].mean(axis=0)
+        P = ca[i] - c_ca
+        U, S, Vt = np.linalg.svd(P.T @ ref_ca_c)
+        R = Vt.T @ np.diag([1.0, 1.0, 1.0 if np.linalg.det(Vt.T @ U.T) >= 0 else -1.0]) @ U.T
+        ca_rot = P @ R.T
+        aligned_ca[i] = ca_rot
+        rmsd_prot.append(np.sqrt(np.mean(np.sum((ca_rot - ref_ca_c) ** 2, axis=1))))
+
+        Pl = lig_unwrapped[i] - lig_unwrapped[i].mean(axis=0)
+        Ul, Sl, Vtl = np.linalg.svd(Pl.T @ ref_lig_c)
+        Rl = Vtl.T @ np.diag([1.0, 1.0, 1.0 if np.linalg.det(Vtl.T @ Ul.T) >= 0 else -1.0]) @ Ul.T
+        lig_rot = Pl @ Rl.T
+        rmsd_lig.append(np.sqrt(np.mean(np.sum((lig_rot - ref_lig_c) ** 2, axis=1))))
+
+        prot_rot = (prot[i] - c_ca) @ R.T
+        rg_prot.append(np.sqrt(np.mean(np.sum((prot_rot - prot_rot.mean(axis=0)) ** 2, axis=1))))
+
+        diff_hb = pno[i][:, None, :] - lno[i][None, :, :]
+        if box_lengths is not None:
+            diff_hb -= box_lengths[i] * np.round(diff_hb / box_lengths[i])
+        hbonds_count.append(np.sum(np.sqrt(np.sum(diff_hb ** 2, axis=-1)) <= 3.5))
+
+        d_vec = lig_unwrapped[i].mean(axis=0) - prot[i][pocket_indices].mean(axis=0)
+        if box_lengths is not None:
+            d_vec -= box_lengths[i] * np.round(d_vec / box_lengths[i])
+        pocket_dist.append(np.linalg.norm(d_vec))
+                                        rmsd_prot = np.array(rmsd_prot)
+    rmsd_lig = np.array(rmsd_lig)
+    rg_prot = np.array(rg_prot)
+    hbonds_count = np.array(hbonds_count)
+    pocket_dist = np.array(pocket_dist)
+    rmsf_prot = np.sqrt(np.mean(np.sum((aligned_ca - aligned_ca.mean(axis=0)) ** 2, axis=2), axis=0))
+
+    # 1. RMSD
+    plt.figure(figsize=(10, 4.3))
+    plt.plot(time_ns, rmsd_prot, color="#1f77b4", alpha=0.25)
+    plt.plot(time_ns, moving_average(rmsd_prot), color="#1f77b4", lw=2, label=f"Protein Backbone RMSD (Mean: {rmsd_prot.mean():.2f} A)")
+    plt.plot(time_ns, rmsd_lig, color="#d62728", alpha=0.25)
+    plt.plot(time_ns, moving_average(rmsd_lig), color="#d62728", lw=2, label=f"Wogonoside RMSD (Mean: {rmsd_lig.mean():.2f} A)")
+    plt.title(f"{title_name} — RMSD (20 ns)", fontweight="bold")
+    plt.xlabel("Time (ns)")
+    plt.ylabel("RMSD (A)")
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig(os.path.join(work_dir, "MET_FINAL_20ns_RMSD.png"), dpi=300)
+    plt.close()
+
+    # 2. RMSF
+    plt.figure(figsize=(10, 4.3))
+    plt.plot(rmsf_prot, color="#2ca02c", lw=1.5)
+    plt.fill_between(range(len(rmsf_prot)), rmsf_prot, color="#2ca02c", alpha=0.2)
+    plt.title(f"{title_name} — RMSF (20 ns | Mean: {rmsf_prot.mean():.2f} A)", fontweight="bold")
+    plt.xlabel("Residue Index")
+    plt.ylabel("RMSF (A)")
+    plt.tight_layout()
+    plt.savefig(os.path.join(work_dir, "MET_FINAL_20ns_RMSF.png"), dpi=300)
+    plt.close()
+
+    # 3-6. Rg, H-Bonds, SASA, COM Distance
+    metrics = [
+        ("MET_FINAL_20ns_Rg.png", rg_prot, "#9467bd", f"Protein Rg (Mean: {rg_prot.mean():.2f} A)", f"{title_name} — Radius of Gyration", "Rg (A)"),
+        ("MET_FINAL_20ns_HBonds.png", hbonds_count, "#d95f02", f"H-Bonds (Mean: {hbonds_count.mean():.2f})", f"{title_name} — Hydrogen Bonds", "H-Bond Count"),
+        ("MET_FINAL_20ns_SASA.png", sasa_nm2, "#0e7c86", f"Complex SASA (Mean: {sasa_nm2.mean():.1f} nm2)", f"{title_name} — SASA", "SASA (nm2)"),
+        ("MET_FINAL_20ns_COM_Distance.png", pocket_dist, "#b5179e", f"Pocket COM Distance (Mean: {pocket_dist.mean():.2f} A)", f"{title_name} — Pocket Distance", "Distance (A)")
+    ]
+    for fname, y, col, lbl, title, yl in metrics:
+        plt.figure(figsize=(10, 4.3))
+        plt.plot(time_ns, y, color=col, alpha=0.28)
+        plt.plot(time_ns, moving_average(y), color=col, lw=2.2, label=lbl)
+        plt.title(title, fontweight="bold")
+        plt.xlabel("Time (ns)")
+        plt.ylabel(yl)
+        plt.legend()
+        plt.tight_layout()
+        plt.savefig(os.path.join(work_dir, fname), dpi=300)
+        plt.close()
+
+    # 7-8. PCA & Gaussian-Smoothed 2D FEL (T = 310 K)
+    flat_centered = aligned_ca.reshape(n_frames, n_atoms * 3)
+    flat_centered -= flat_centered.mean(axis=0)
+    eigvals, eigvecs = np.linalg.eigh(np.cov(flat_centered, rowvar=False))
+    idx_desc = np.argsort(eigvals)[::-1]
+    eigvals, eigvecs = eigvals[idx_desc], eigvecs[:, idx_desc]
+    var_ratio = (eigvals / np.sum(eigvals)) * 100.0
+    v1, v2 = float(var_ratio[0]), float(var_ratio[1])
+    pc1, pc2 = flat_centered @ eigvecs[:, 0], flat_centered @ eigvecs[:, 1]
+
+    plt.figure(figsize=(8.5, 6))
+    sc = plt.scatter(pc1, pc2, c=time_ns, cmap="viridis", s=24, alpha=0.85, edgecolors="none")
+    plt.colorbar(sc).set_label("Simulation Time (ns)", fontweight="bold")
+    plt.title(f"{title_name} — PCA (20 ns)", fontweight="bold")
+    plt.xlabel(f"PC1 ({v1:.1f}%)")
+    plt.ylabel(f"PC2 ({v2:.1f}%)")
+    plt.grid(True, linestyle="--", alpha=0.3)
+    plt.tight_layout()
+    plt.savefig(os.path.join(work_dir, "MET_FINAL_20ns_PCA.png"), dpi=300)
+    plt.close()
+
+    H, xedges, yedges = np.histogram2d(pc1, pc2, bins=20, density=True)
+    H = gaussian_filter(H.T, sigma=1.0)
+    dG = np.clip(-8.314462618e-3 * 310.0 * np.log(np.maximum(H, 1e-12) / np.max(H)), 0, 6.5)
+    X, Y = np.meshgrid(0.5 * (xedges[:-1] + xedges[1:]), 0.5 * (yedges[:-1] + yedges[1:]))
+
+    plt.figure(figsize=(9, 6))
+    cf = plt.contourf(X, Y, dG, levels=np.linspace(0, 6.5, 22), cmap="jet")
+    plt.contour(X, Y, dG, levels=np.linspace(0, 6.5, 22), colors="black", linewidths=0.35, alpha=0.35)
+    plt.colorbar(cf).set_label("Gibbs Free Energy, dG (kJ/mol)", fontweight="bold")
+    plt.title(f"{title_name} — Free Energy Landscape (FEL - 20 ns)", fontweight="bold")
+    plt.xlabel(f"PC1 ({v1:.1f}%)")
+    plt.ylabel(f"PC2 ({v2:.1f}%)")
+    plt.tight_layout()
+    plt.savefig(os.path.join(work_dir, "MET_FINAL_20ns_FEL.png"), dpi=300)
+    plt.close()
+
+    print(
+        f"MET Kinase Summary (20 ns): Prot RMSD={rmsd_prot.mean():.2f} A | "
+        f"Wogo RMSD={rmsd_lig.mean():.2f} A | RMSF={rmsf_prot.mean():.2f} A | "
+        f"Rg={rg_prot.mean():.2f} A | H-Bonds={hbonds_count.mean():.2f} | SASA={sasa_nm2.mean():.1f} nm2"
+    )
+
+
+if __name__ == "__main__":
+    analyze_met_trajectory()       
+                                    MET PYMOL ANALIZ QRAFIKLERI UCUN COLAB KODU
+import matplotlib.pyplot as plt
+from IPython.display import Image, display
+
+residues = [
+    "CYS136-N (H-Bond)", "ASN135-O (H-Bond)", "HIS128-NE2 (H-Bond)", "ALA133-O (H-Bond)",
+    "ASP90-OD2 (H-Bond)", "ALA132-N (H-Bond)", "HIS128-ND1 (H-Bond)",
+    "HIS128 (Pi-Pi Stack)", "TYR156 (Pi-Pi Stack)", "PHE189 (Pi-Pi Stack)",
+    "ASN135-C (Hydrophobic)", "LEU131-CA (Hydrophobic)", "MET118-CE (Hydrophobic)",
+    "ALA147-C (Hydrophobic)", "CYS136-C (Hydrophobic)", "ALA133-C (Hydrophobic)",
+    "ASP148-CB (Hydrophobic)", "LEU192-CD1 (Hydrophobic)", "ARG134-C (Hydrophobic)", "MET137-CE (Hydrophobic)"
+][::-1]
+
+distances = [2.22, 2.46, 3.09, 3.15, 3.16, 3.18, 3.22, 3.57, 3.89, 3.96, 2.32, 3.11, 3.42, 3.54, 3.57, 3.70, 3.70, 3.83, 3.94, 3.97][::-1]
+colors = (["#2ca02c"] * 10 + ["#d62728"] * 3 + ["#eab308"] * 7)
+
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.8, 6.4), gridspec_kw={'width_ratios': [2.2, 1]})
+
+bars = ax1.barh(residues, distances, color=colors, edgecolor="black", height=0.68, alpha=0.88)
+ax1.axvline(3.5, color="#b45309", linestyle="--", lw=1.4, label="H-Bond Limit (3.5 Å)")
+ax1.axvline(4.0, color="#15803d", linestyle=":", lw=1.4, label="Hydrophobic / Pi-Pi Limit (4.0 Å)")
+
+for bar, d in zip(bars, distances):
+    ax1.text(d + 0.05, bar.get_y() + bar.get_height() / 2, f"{d:.2f} Å", va="center", fontsize=8.0, fontweight="bold")
+
+ax1.set_xlim(0, 4.6)
+ax1.set_xlabel("Interatomic Distance (Å)", fontweight="bold")
+ax1.set_title("MET Kinase + Wogonoside — Active Site Interaction Profile", fontweight="bold", pad=30)
+ax1.legend(loc="upper center", bbox_to_anchor=(0.5, 1.09), ncol=2, frameon=True)
+
+counts = (10, 3, 15)
+labels = ["Hydrogen Bonds\n(10 contacts)", "Pi-Pi Stacking\n(3 contacts)", "Hydrophobic Contacts\n(15 contacts)"]
+ax2.pie(
+    counts, labels=labels, autopct="%1.1f%%", pctdistance=0.72, startangle=140,
+    colors=["#eab308", "#d62728", "#2ca02c"], wedgeprops=dict(edgecolor="black", lw=1)
+)
+ax2.set_title("Distribution of Chemical Interactions\n(Total: 28 Stable Contacts)", fontweight="bold", pad=15)
+
+plt.tight_layout()
+out_img = "/content/drive/MyDrive/MET_PyMOL_Interaction_Profile.png"
+plt.savefig(out_img, dpi=300)
+plt.close()
+display(Image(filename=out_img))
+
+
+                             KRAS PYMOL ANALIZ QRAFIKLERI UCUN COLAB KODU
+
+import matplotlib.pyplot as plt
+from IPython.display import Image, display
+
+residues = [
+    "GLU62 (H-Bond)", "ASP92-OD1 (H-Bond)", "ASP92-O (H-Bond)", "THR58 (H-Bond)", "ALA59 (H-Bond)",
+    "TYR96 (Pi-Pi Stack)",
+    "HIS95 (Hydrophobic)", "GLN99 (Hydrophobic)", "TYR96-CD2 (Hydrophobic)",
+    "ILE100 (Hydrophobic)", "VAL103 (Hydrophobic)", "GLU62-CB (Hydrophobic)",
+    "MET72 (Hydrophobic)", "ARG68 (Hydrophobic)"
+][::-1]
+
+distances = [2.68, 2.96, 2.98, 3.16, 3.27, 3.65, 3.56, 3.61, 3.65, 3.95, 3.95, 3.96, 3.96, 3.98][::-1]
+colors = (["#2ca02c"] * 8 + ["#d62728"] * 1 + ["#eab308"] * 5)
+
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.5, 5.6), gridspec_kw={'width_ratios': [2.2, 1]})
+
+bars = ax1.barh(residues, distances, color=colors, edgecolor="black", height=0.68, alpha=0.88)
+ax1.axvline(3.5, color="#b45309", linestyle="--", lw=1.4, label="H-Bond Limit (3.5 Å)")
+ax1.axvline(4.0, color="#15803d", linestyle=":", lw=1.4, label="Hydrophobic / Pi-Pi Limit (4.0 Å)")
+
+for bar, d in zip(bars, distances):
+    ax1.text(d + 0.05, bar.get_y() + bar.get_height() / 2, f"{d:.2f} Å", va="center", fontsize=8.5, fontweight="bold")
+
+ax1.set_xlim(0, 4.6)
+ax1.set_xlabel("Interatomic Distance (Å)", fontweight="bold")
+ax1.set_title("KRAS G12C + Wogonoside — Active Site Interaction Profile", fontweight="bold", pad=30)
+ax1.legend(loc="upper center", bbox_to_anchor=(0.5, 1.11), ncol=2, frameon=True)
+
+counts = [5, 1, 8]
+labels = ["Hydrogen Bonds\n(5 contacts)", "Pi-Pi Stacking\n(1 contact - Tyr96)", "Hydrophobic Contacts\n(8 contacts)"]
+ax2.pie(
+    counts, labels=labels, autopct="%1.1f%%", pctdistance=0.72, startangle=140,
+    colors=["#eab308", "#d62728", "#2ca02c"], wedgeprops=dict(edgecolor="black", lw=1)
+)
+ax2.set_title("Distribution of Chemical Interactions\n(Total: 14 Stable Contacts)", fontweight="bold", pad=15)
+
+plt.tight_layout()
+out_img = "/content/drive/MyDrive/KRAS_G12C_WOGO/KRAS_PyMOL_Interaction_Profile.png"
+plt.savefig(out_img, dpi=300)
+plt.close()
+display(Image(filename=out_img))
+                                  
