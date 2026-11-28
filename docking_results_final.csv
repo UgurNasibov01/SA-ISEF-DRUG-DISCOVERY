@@ -1,64 +1,64 @@
-"Target","Ligand","Affinity"
-"EGFR","11-Hydroxyvittatine","-6.718"
-"EGFR","8-O-Demethylmaritidine","-6.782"
-"EGFR","baicalein","-7.193"
-"EGFR","baicalin","-7.993"
-"EGFR","caffeic acid","-6.268"
-"EGFR","catechin","-7.561"
-"EGFR","chrysin","-7.922"
-"EGFR","cynaroside","-8.211"
-"EGFR","ferulic acid","-6.127"
-"EGFR","hamayne","-6.910"
-"EGFR","hemanthamine","-6.678"
-"EGFR","hemanthidine","-7.080"
-"EGFR","luteolin","-7.814"
-"EGFR","lycorine","-7.497"
-"EGFR","pseudolycorine","-7.295"
-"EGFR","scutellarin","-7.751"
-"EGFR","taxifolin","-7.601"
-"EGFR","tazettine","-6.756"
-"EGFR","ungeremine","-7.557"
-"EGFR","vittatine","-6.965"
-"EGFR","wogonoside","-8.418"
-"KRAS","11-Hydroxyvittatine","-7.566"
-"KRAS","8-O-Demethylmaritidine","-8.363"
-"KRAS","baicalein","-8.713"
-"KRAS","baicalin","-9.619"
-"KRAS","caffeic acid","-6.423"
-"KRAS","catechin","-8.130"
-"KRAS","chrysin","-8.724"
-"KRAS","cynaroside","-9.088"
-"KRAS","ferulic acid","-6.399"
-"KRAS","hamayne","-7.826"
-"KRAS","hemanthamine","-7.606"
-"KRAS","hemanthidine","-7.748"
-"KRAS","luteolin","-8.683"
-"KRAS","lycorine","-8.227"
-"KRAS","pseudolycorine","-7.516"
-"KRAS","scutellarin","-8.371"
-"KRAS","taxifolin","-8.467"
-"KRAS","tazettine","-8.529"
-"KRAS","ungeremine","-8.830"
-"KRAS","vittatine","-8.746"
-"KRAS","wogonoside","-9.577"
-"MET","11-Hydroxyvittatine","-4.875"
-"MET","8-O-Demethylmaritidine","-4.614"
-"MET","baicalein","-5.541"
-"MET","baicalin","-6.068"
-"MET","caffeic acid","-4.498"
-"MET","catechin","-5.304"
-"MET","chrysin","-5.167"
-"MET","cynaroside","-6.028"
-"MET","ferulic acid","-4.417"
-"MET","hamayne","-5.451"
-"MET","hemanthamine","-4.574"
-"MET","hemanthidine","-5.214"
-"MET","luteolin","-5.716"
-"MET","lycorine","-5.251"
-"MET","pseudolycorine","-4.785"
-"MET","scutellarin","-5.474"
-"MET","taxifolin","-5.567"
-"MET","tazettine","-4.897"
-"MET","ungeremine","-4.932"
-"MET","vittatine","-4.958"
-"MET","wogonoside","-5.712"
+Target,Ligand,Affinity
+EGFR,11-Hydroxyvittatine,-6.718
+EGFR,8-O-Demethylmaritidine,-6.782
+EGFR,baicalein,-7.193
+EGFR,baicalin,-7.993
+EGFR,caffeic acid,-6.268
+EGFR,catechin,-7.561
+EGFR,chrysin,-7.922
+EGFR,cynaroside,-8.211
+EGFR,ferulic acid,-6.127
+EGFR,hamayne,-6.91
+EGFR,hemanthamine,-6.678
+EGFR,hemanthidine,-7.08
+EGFR,luteolin,-7.814
+EGFR,lycorine,-7.497
+EGFR,pseudolycorine,-7.295
+EGFR,scutellarin,-7.751
+EGFR,taxifolin,-7.601
+EGFR,tazettine,-6.756
+EGFR,ungeremine,-7.557
+EGFR,vittatine,-6.965
+EGFR,wogonoside,-8.418
+KRAS,11-Hydroxyvittatine,-7.566
+KRAS,8-O-Demethylmaritidine,-8.363
+KRAS,baicalein,-8.713
+KRAS,baicalin,-9.619
+KRAS,caffeic acid,-6.423
+KRAS,catechin,-8.13
+KRAS,chrysin,-8.724
+KRAS,cynaroside,-9.088
+KRAS,ferulic acid,-6.399
+KRAS,hamayne,-7.826
+KRAS,hemanthamine,-7.606
+KRAS,hemanthidine,-7.748
+KRAS,luteolin,-8.683
+KRAS,lycorine,-8.227
+KRAS,pseudolycorine,-7.516
+KRAS,scutellarin,-8.371
+KRAS,taxifolin,-8.467
+KRAS,tazettine,-8.529
+KRAS,ungeremine,-8.83
+KRAS,vittatine,-8.746
+KRAS,wogonoside,-9.577
+MET_3F66,11-Hydroxyvittatine,-8.204
+MET_3F66,8-O-Demethylmaritidine,-7.89
+MET_3F66,baicalein,-8.116
+MET_3F66,baicalin,-9.006
+MET_3F66,caffeic acid,-6.266
+MET_3F66,catechin,-7.779
+MET_3F66,chrysin,-8.451
+MET_3F66,cynaroside,-9.814
+MET_3F66,ferulic acid,-6.176
+MET_3F66,hamayne,-8.314
+MET_3F66,hemanthamine,-8.253
+MET_3F66,hemanthidine,-8.229
+MET_3F66,luteolin,-8.567
+MET_3F66,lycorine,-8.393
+MET_3F66,pseudolycorine,-7.732
+MET_3F66,scutellarin,-8.304
+MET_3F66,taxifolin,-7.943
+MET_3F66,tazettine,-8.169
+MET_3F66,ungeremine,-8.928
+MET_3F66,vittatine,-8.535
+MET_3F66,wogonoside,-9.143
