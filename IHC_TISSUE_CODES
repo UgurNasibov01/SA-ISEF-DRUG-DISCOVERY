@@ -1,0 +1,100 @@
+!pip install -q opencv-python-headless scikit-image matplotlib numpy pandas
+import os, glob, cv2
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from skimage.color import rgb2hed
+
+IMG_DIR = "/content/drive/MyDrive/IHC_Tissue_Analysis"
+print("Qovluqdakı fayllar:", os.listdir(IMG_DIR))
+
+def analyze_ihc_slide(img_path):
+    img_bgr = cv2.imread(str(img_path))
+    img_rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
+    h, w, _ = img_rgb.shape
+
+    gray = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2GRAY)
+    tissue_mask = gray < 238
+
+    ys, xs = np.where(tissue_mask)
+    cy, cx = np.mean(ys), np.mean(xs)
+    radius = np.percentile(np.sqrt((xs - cx)**2 + (ys - cy)**2), 98.5)
+    Y, X = np.ogrid[:h, :w]
+    core_circle = ((X - cx)**2 + (Y - cy)**2) <= radius**2
+    core_area = np.sum(core_circle)
+
+    cellular_pixels = np.sum(tissue_mask & core_circle)
+    cell_density_pct = (cellular_pixels / core_area) * 100.0
+
+    hed = rgb2hed(img_rgb)
+    dab = hed[:, :, 2]
+    hem = hed[:, :, 0]
+
+    dab_positive = (dab > 0.08) & tissue_mask & core_circle
+    protein_expr_pct = (np.sum(dab_positive) / core_area) * 100.0
+    mean_dab_intensity = float(np.mean(np.clip(dab[tissue_mask & core_circle], 0, None)))
+
+    nuclei_positive = (hem > 0.06) & tissue_mask & core_circle
+    nuclear_density_pct = (np.sum(nuclei_positive) / core_area) * 100.0
+
+    return {
+        "Cell_Density_%": round(cell_density_pct, 2),
+        "Nuclear_Density_%": round(nuclear_density_pct, 2),
+        "Protein_DAB_Area_%": round(protein_expr_pct, 2),
+        "Mean_DAB_OD": round(mean_dab_intensity, 4)
+    }
+
+targets = [
+    ("KRAS", "KRAS_NORMAL", "KRAS_HUMAN_CANCER"),
+    ("MET",  "MET_NORMAL",  "MET_CANCER"),
+    ("EGFR", "EGFR_NORMAL", "EGFR_HUMAN_CANCER")
+]
+
+results = []
+for gene, norm_key, canc_key in targets:
+    norm_f = next(iter(glob.glob(os.path.join(IMG_DIR, f"*{norm_key}*"))), None)
+    canc_f = next(iter(glob.glob(os.path.join(IMG_DIR, f"*{canc_key}*"))), None)
+    if not norm_f or not canc_f:
+        print(f"⚠️ {gene} üçün fayllar tapılmadı! Adları yoxlayın: {norm_key}, {canc_key}")
+        continue
+    results.append({"Target": gene, "Condition": "Normal Lung", **analyze_ihc_slide(norm_f)})
+    results.append({"Target": gene, "Condition": "Lung Cancer", **analyze_ihc_slide(canc_f)})
+
+df = pd.DataFrame(results)
+print("\n=== RƏQƏMSAL PATOLOGİYA (IHC) HÜCEYRƏ SIXLIĞI VƏ ZÜLAL EKSPRESSİYASI CƏDVƏLİ ===")
+print(df.to_string(index=False))
+df.to_csv(os.path.join(IMG_DIR, "IHC_Cell_Density_Protein_Report.csv"), index=False)
+
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 5.2), dpi=300)
+genes = df["Target"].unique().tolist()
+x = np.arange(len(genes))
+w = 0.35
+
+norm_cd = [float(df[(df.Target==g) & (df.Condition=="Normal Lung")]["Cell_Density_%"].iloc[0]) for g in genes]
+canc_cd = [float(df[(df.Target==g) & (df.Condition=="Lung Cancer")]["Cell_Density_%"].iloc[0]) for g in genes]
+
+b1 = ax1.bar(x - w/2, norm_cd, w, label="Normal Tissue", color="#3b82f6", edgecolor="black")
+b2 = ax1.bar(x + w/2, canc_cd, w, label="Cancer Tissue", color="#ef4444", edgecolor="black")
+ax1.set_xticks(x); ax1.set_xticklabels(genes, fontweight="bold", fontsize=11)
+ax1.set_ylabel("Cellular Tissue Density (%)", fontweight="bold")
+ax1.set_title("A. Total Cellular Density (Normal vs Cancer)", fontweight="bold")
+ax1.set_ylim(0, 112); ax1.legend()
+for b in list(b1) + list(b2):
+    ax1.text(b.get_x() + b.get_width()/2, b.get_height() + 1.5, f"{b.get_height():.1f}%", ha="center", fontsize=8.5, fontweight="bold")
+
+norm_pr = [float(df[(df.Target==g) & (df.Condition=="Normal Lung")]["Protein_DAB_Area_%"].iloc[0]) for g in genes]
+canc_pr = [float(df[(df.Target==g) & (df.Condition=="Lung Cancer")]["Protein_DAB_Area_%"].iloc[0]) for g in genes]
+
+b3 = ax2.bar(x - w/2, norm_pr, w, label="Normal Tissue", color="#93c5fd", edgecolor="black")
+b4 = ax2.bar(x + w/2, canc_pr, w, label="Cancer Tissue", color="#7c2d12", edgecolor="black")
+ax2.set_xticks(x); ax2.set_xticklabels(genes, fontweight="bold", fontsize=11)
+ax2.set_ylabel("Protein Expression DAB Area (%)", fontweight="bold")
+ax2.set_title("B. Target Protein Expression (IHC DAB Staining)", fontweight="bold")
+ax2.set_ylim(0, 112); ax2.legend()
+for b in list(b3) + list(b4):
+    ax2.text(b.get_x() + b.get_width()/2, b.get_height() + 1.5, f"{b.get_height():.1f}%", ha="center", fontsize=8.5, fontweight="bold")
+
+plt.tight_layout()
+out_fig = os.path.join(IMG_DIR, "IHC_Normal_vs_Cancer_Density_Expression.png")
+plt.savefig(out_fig, dpi=300)
+print(f"\n 300 DPI qrafik və CSV hesabatı hazırlandı: {out_fig}")
