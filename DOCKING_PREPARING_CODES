@@ -52,7 +52,7 @@ C:\Users\ACER\AppData\Local\Programs\Python\Python312\Scripts\mk_prepare_recepto
 
 
 5.3. Kristal ligand VGH atomlarının çıxarılması
-findstr "^HETATM" MET.pdb | findstr "VGH" > VGH.txt
+findstr "^HETATM" MET_3F66.pdb | findstr "VGH" > VGH.txt
 
 
 5.4. VGH koordinatlarının çıxarılması
@@ -60,8 +60,8 @@ Get-Content VGH.txt | ForEach-Object { $_.Substring(30,24) } | Set-Content VGH_c
 
 
 6. MET docking konfiqurasiya faylı
-Faylın adı: MET_config.txt
-receptor = MET_receptor.pdbqt
+Faylın adı: MET_3F66_config.txt
+receptor = MET_3F66_receptor.pdbqt
 center_x = 21.696
 center_y = 83.729
 center_z = 4.282
@@ -72,11 +72,11 @@ size_z = 20
 
 7. MET üçün docking
 Catechin ilə ilk sınaq:
-.\Vina.exe --config MET_config.txt --ligand Catechin.pdbqt --out MET_Catechin_out.pdbqt
+.\Vina.exe --config MET_3F66_config.txt --ligand Catechin.pdbqt --out MET_3F66_Catechin_out.pdbqt
 
 
 Qalan ligandların avtomatik docking edilməsi:
-Get-ChildItem *.pdbqt | Where-Object {$_.Name -notlike "*_out.pdbqt" -and $_.Name -notlike "*receptor.pdbqt"} | Where-Object {$_.Name -ne "catechin.pdbqt"} | ForEach-Object { .\Vina.exe --config MET_config.txt --ligand $_.FullName --out "MET_$($_.BaseName)_out.pdbqt" }
+Get-ChildItem *.pdbqt | Where-Object {$_.Name -notlike "*_out.pdbqt" -and $_.Name -notlike "*receptor.pdbqt"} | Where-Object {$_.Name -ne "catechin.pdbqt"} | ForEach-Object { .\Vina.exe --config MET_3F66_config.txt --ligand $_.FullName --out "MET_3F66_$($_.BaseName)_out.pdbqt" }
 
 
 8. EGFR zülalının hazırlanması
@@ -152,4 +152,4 @@ notepad .\docking_results_final.csv
 
 17. Üç hədəfin nəticələrinin yan-yana göstərilməsi
 Bu kod hər ligandın KRAS, MET və EGFR nəticələrini bir sətirdə göstərir:
-Import-Csv .\docking_results_final.csv | Group-Object Ligand | ForEach-Object { $x=$_.Group; [PSCustomObject]@{Ligand=$_.Name; KRAS=($x | Where-Object Target -eq "KRAS").Affinity; MET=($x | Where-Object Target -eq "MET").Affinity; EGFR=($x | Where-Object Target -eq "EGFR").Affinity} } | Format-Table -AutoSize
+Import-Csv .\docking_results_final.csv | Group-Object Ligand | ForEach-Object { $x=$_.Group; [PSCustomObject]@{Ligand=$_.Name; KRAS=($x | Where-Object Target -eq "KRAS").Affinity; MET_3F66=($x | Where-Object Target -eq "MET").Affinity; EGFR=($x | Where-Object Target -eq "EGFR").Affinity} } | Format-Table -AutoSize
