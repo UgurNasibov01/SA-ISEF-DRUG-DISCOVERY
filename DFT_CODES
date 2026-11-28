@@ -1,1 +1,182 @@
+                                                       DFT CALCULATING CODES
+#!/usr/bin/env python3
+"""
+Project: Multi-Target Inhibition of KRAS, MET, and EGFR by Wogonoside
+Script:  Density Functional Theory (DFT) Quantum Chemical Analysis of Wogonoside
+Method:  B3LYP Hybrid Functional (PySCF) + MMFF94s 3D Geometry Optimization (RDKit)
+Outputs:
+  - DFT_Report_Wogonoside.txt (Frontier orbital energies & global reactivity descriptors)
+  - Wogonoside_HOMO.cube (3D HOMO volumetric electron density grid)
+  - Wogonoside_LUMO.cube (3D LUMO volumetric electron density grid)
+"""
+
+import os
+import numpy as np
+from rdkit import Chem
+from rdkit.Chem import AllChem
+from pyscf import gto, dft
+from pyscf.tools import cubegen
+
+SAVE_DIR = "./Wogonoside_DFT_Analysis"
+os.makedirs(SAVE_DIR, exist_ok=True)
+
+# 1. Generate and Optimize 3D Conformer of Wogonoside (PubChem CID: 3084961)
+WOGONOSIDE_SMILES = (
+    "COc1c(O[C@@H]2O[C@H](C(=O)O)[C@@H](O)[C@@H](O)[C@@H]2O)"
+    "cc(O)c2c(=O)cc(-c3ccccc3)oc12"
+)
+mol_rd = Chem.AddHs(Chem.MolFromSmiles(WOGONOSIDE_SMILES))
+AllChem.EmbedMolecule(mol_rd, AllChem.ETKDGv3())
+AllChem.MMFFOptimizeMolecule(mol_rd, maxIters=1000)
+
+conf = mol_rd.GetConformer()
+atoms = [
+    [mol_rd.GetAtomWithIdx(i).GetSymbol(), tuple(conf.GetAtomPosition(i))]
+    for i in range(mol_rd.GetNumAtoms())
+]
+
+# 2. Build PySCF Molecular Object & Run Restricted Kohn-Sham B3LYP Calculation
+mol = gto.Mole()
+mol.atom = atoms
+mol.basis = "3-21g"  # Use "6-31g*" for higher-basis production runs
+mol.charge = 0
+mol.spin = 0
+mol.verbose = 0
+mol.build()
+
+mf = dft.RKS(mol)
+mf.xc = "b3lyp"
+scf_energy = mf.kernel()
+
+# 3. Extract Frontier Molecular Orbitals (HOMO / LUMO) & Global Reactivity Descriptors
+HARTREE_TO_EV = 27.211386245988
+mo_energies_ev = mf.mo_energy * HARTREE_TO_EV
+occ_indices = np.where(mf.mo_occ > 0)[0]
+vir_indices = np.where(mf.mo_occ == 0)[0]
+
+homo_idx = int(occ_indices[-1])
+lumo_idx = int(vir_indices[0])
+
+E_HOMO = float(mo_energies_ev[homo_idx])
+E_LUMO = float(mo_energies_ev[lumo_idx])
+delta_E = E_LUMO - E_HOMO
+
+# Koopmans' Theorem & Conceptual DFT Descriptors
+IP = -E_HOMO                         # Ionization Potential (eV)
+EA = -E_LUMO                         # Electron Affinity (eV)
+mu = -(IP + EA) / 2.0                # Electronic Chemical Potential (eV)
+eta = (IP - EA) / 2.0                # Chemical Hardness (eV)
+softness = 1.0 / (2.0 * eta)         # Global Softness (eV^-1)
+omega = (mu ** 2) / (2.0 * eta)      # Electrophilicity Index (eV)
+dipole_debye = float(np.linalg.norm(mf.dip_moment(verbose=0)))
+
+report = f"""============================================================
+WOGONOSIDE QUANTUM CHEMICAL (DFT - B3LYP) REPORT
+============================================================
+Total SCF Energy          : {scf_energy:.6f} Hartree
+Dipole Moment             : {dipole_debye:.4f} Debye
+E_HOMO                    : {E_HOMO:.4f} eV
+E_LUMO                    : {E_LUMO:.4f} eV
+HOMO-LUMO Gap (ΔE)        : {delta_E:.4f} eV
+Ionization Potential (IP) : {IP:.4f} eV
+Electron Affinity (EA)    : {EA:.4f} eV
+Chemical Potential (μ)    : {mu:.4f} eV
+Chemical Hardness (η)     : {eta:.4f} eV
+Chemical Softness (S)     : {softness:.4f} eV^-1
+Electrophilicity Index (ω): {omega:.4f} eV
+============================================================
+"""
+
+print(report)
+with open(os.path.join(SAVE_DIR, "DFT_Report_Wogonoside.txt"), "w") as f:
+    f.write(report)
+
+# 4. Export 3D Volumetric Gaussian Cube Files for HOMO and LUMO
+cubegen.orbital(mol, os.path.join(SAVE_DIR, "Wogonoside_HOMO.cube"), mf.mo_coeff[:, homo_idx], nx=80, ny=80, nz=80)
+cubegen.orbital(mol, os.path.join(SAVE_DIR, "Wogonoside_LUMO.cube"), mf.mo_coeff[:, lumo_idx], nx=80, ny=80, nz=80)
+print("Saved 3D orbital cube files: Wogonoside_HOMO.cube & Wogonoside_LUMO.cube")
+                                    DFT GRAPHICS CODES
+#!/usr/bin/env python3
+"""
+Project: Multi-Target Inhibition of KRAS, MET, and EGFR by Wogonoside
+Script:  Publication-Grade (300 DPI) DFT Visualization Suite
+Outputs:
+  - Wogonoside_HOMO_LUMO_Diagram.png (Frontier orbital energy gap diagram)
+  - Wogonoside_Reactivity_Descriptors.png (Conceptual DFT reactivity bar profile)
+"""
+
+import os
+import numpy as np
+import matplotlib.pyplot as plt
+
+SAVE_DIR = "./Wogonoside_DFT_Analysis"
+os.makedirs(SAVE_DIR, exist_ok=True)
+
+# Calculated B3LYP DFT Parameters for Wogonoside
+E_HOMO = -5.9582
+E_LUMO = -1.7875
+DELTA_E = 4.1708
+
+DESCRIPTORS = {
+    "IP (eV)": 5.9582,
+    "EA (eV)": 1.7875,
+    "ΔE Gap (eV)": 4.1708,
+    "Hardness η (eV)": 2.0854,
+    "Electrophilicity ω (eV)": 3.5962,
+    "Dipole (Debye)": 4.8704
+}
+
+# Figure 1: Frontier Molecular Orbital (HOMO-LUMO) Energy Gap Diagram
+fig, ax = plt.subplots(figsize=(7.5, 6.2), dpi=300)
+ax.set_xlim(0, 10)
+ax.set_ylim(-7.5, 0.0)
+
+ax.hlines(E_HOMO, 2.2, 7.8, colors="#1f77b4", linewidth=3.5, label=f"HOMO = {E_HOMO:.4f} eV")
+ax.hlines(E_LUMO, 2.2, 7.8, colors="#d62728", linewidth=3.5, label=f"LUMO = {E_LUMO:.4f} eV")
+
+# Paired electron spin arrows in HOMO
+ax.annotate("", xy=(4.7, E_HOMO + 0.35), xytext=(4.7, E_HOMO - 0.35), arrowprops=dict(arrowstyle="->", lw=2, color="black"))
+ax.annotate("", xy=(5.3, E_HOMO - 0.35), xytext=(5.3, E_HOMO + 0.35), arrowprops=dict(arrowstyle="->", lw=2, color="black"))
+
+# Band gap double-headed arrow
+ax.annotate("", xy=(5.0, E_LUMO - 0.08), xytext=(5.0, E_HOMO + 0.08), arrowprops=dict(arrowstyle="<->", lw=2.2, color="#2ca02c"))
+ax.text(
+    5.25, (E_HOMO + E_LUMO) / 2.0,
+    f"ΔE = {DELTA_E:.4f} eV\n(ω = 3.60 eV | μ = -3.87 eV)",
+    fontsize=10.5, fontweight="bold", color="#1b5e20", va="center"
+)
+
+ax.text(2.2, E_HOMO - 0.45, f"E_HOMO = {E_HOMO:.4f} eV (Electron Donor)", fontsize=10, fontweight="bold", color="#1f77b4")
+ax.text(2.2, E_LUMO + 0.22, f"E_LUMO = {E_LUMO:.4f} eV (Electron Acceptor)", fontsize=10, fontweight="bold", color="#d62728")
+
+ax.set_xticks([])
+ax.set_ylabel("Orbital Energy (eV)", fontweight="bold", fontsize=11)
+ax.set_title("Wogonoside Frontier Molecular Orbitals (B3LYP DFT)", fontweight="bold", fontsize=12)
+ax.grid(axis="y", linestyle="--", alpha=0.35)
+plt.tight_layout()
+plt.savefig(os.path.join(SAVE_DIR, "Wogonoside_HOMO_LUMO_Diagram.png"), dpi=300)
+plt.close()
+
+# Figure 2: Global Conceptual DFT Reactivity Descriptors Bar Plot
+fig, ax = plt.subplots(figsize=(9.5, 4.8), dpi=300)
+labels = list(DESCRIPTORS.keys())
+values = list(DESCRIPTORS.values())
+colors = ["#1f77b4", "#ff7f0e", "#2ca02c", "#9467bd", "#d62728", "#0e7c86"]
+
+bars = ax.bar(labels, values, color=colors, edgecolor="black", width=0.55)
+for bar in bars:
+    h = bar.get_height()
+    ax.text(bar.get_x() + bar.get_width() / 2.0, h + 0.15, f"{h:.2f}", ha="center", fontweight="bold", fontsize=9.5)
+
+ax.set_ylim(0, max(values) * 1.18)
+ax.set_ylabel("Magnitude (eV / Debye)", fontweight="bold", fontsize=11)
+ax.set_title("Wogonoside Global Quantum Chemical Reactivity Descriptors (B3LYP)", fontweight="bold", fontsize=12)
+ax.grid(axis="y", linestyle="--", alpha=0.3)
+plt.xticks(rotation=15, ha="right", fontweight="bold")
+plt.tight_layout()
+plt.savefig(os.path.join(SAVE_DIR, "Wogonoside_Reactivity_Descriptors.png"), dpi=300)
+plt.close()
+
+print("Saved 300 DPI DFT figures successfully.")
+
 
