@@ -14,54 +14,7 @@ MERHELELER
 2. **Kvant-Kimyəvi Analiz (`DFT — B3LYP`):** Sərhəd molekulyar orbitalları (`HOMO/LUMO`), elektron sıxlığı və qlobal kimyəvi reaktivlik deskriptorları.
 3. **Tam Atomlu Molekulyar Dinamika (`20.0 ns OpenMM MD`):** Fizioloji şəraitdə (`310 K`, `1 bar`, `TIP3P`, `0.15 M NaCl`) struktur sabitliyi (`RMSD`, `RMSF`, `Rg`, `SASA`, `H-Bonds`), əsas komponentlər analizi (`PCA`) və Gibbs sərbəst enerji landşaftı (`2D FEL`).
 4. **3D/2D Struktur Vizuallaşdırma (`PyMOL` & `BIOVIA Discovery Studio`):** Hidrogen rabitələri, π-π stacking, hidrofobik təmaslar və PBC-düzəldilmiş trayektoriya animasiyaları.
-5. **Rəqəmsal Patologiya / İmmunohistokimya (`HPA IHC`):** Sağlam ağciyər toxuması ilə ağciyər adenokarsinoması arasında hüceyrə sıxlığı və zülal ekspressiyasının kəmiyyət müqayisəsi.
-
----
-
-##  Əsas Elmi Nəticələr
-
-### 1. Kvant-Kimyəvi Analiz (`DFT — B3LYP`)
-
-| Parametr | Simvol | Hesablanmış Dəyər | Biokimyəvi Şərh |
-| :--- | :---: | :---: | :--- |
-| **Ümumi SCF Enerjisi** | \(E_{\text{SCF}}\) | `-1668.537207 Hartree` | Termodinamik cəhətdən sabit konformasiya |
-| **Dipol Momenti** | \(\mu_{\text{dipole}}\) | `4.8704 Debye` | Yüksək polyarlıq; sulu mühitdə həllolma və elektrostatik yönəlmə |
-| **HOMO Enerjisi** | \(E_{\text{HOMO}}\) | `-5.9582 eV` | Xromon A/C halqası üzərində elektron donor mərkəz |
-| **LUMO Enerjisi** | \(E_{\text{LUMO}}\) | `-1.7875 eV` | 2-Fenil B-halqası və piron karbonili üzərində elektron akseptor zona |
-| **HOMO–LUMO Enerji Aralığı** | Δ E | `4.1708 eV` | Optimal kinetik sabitlik və bioloji reaktivlik balansı |
-| **İonlaşma Potensialı** | IP | `5.9582 eV` | Oksidləşməyə qarşı dayanıqlılıq |
-| **Elektron Hərisliyi** | EA | `1.7875 eV` | Elektron akseptor qabiliyyəti |
-| **Kimyəvi Potensial** | μ | `-3.8729 eV` | Elektronegativlik və yük ötürülməsi meyli |
-| **Kimyəvi Sərtlik / Yumşaqlıq** | η / S | `2.0854 eV` / `0.2398 eV⁻¹` | Zülal aktiv ciblərinə uyğunlaşma elastikliyi |
-| **Elektrofiliklik İndeksi** | ω | `3.5962 eV` | Güclü elektrofil xassə (ω > 1.5 eV); Asp/Glu qalıqları ilə güclü rabitə |
-
----
-
-### 2. Molekulyar Dokinq və 20.0 ns Molekulyar Dinamika (MD) Nəticələri
-
-| Hədəf Zülal | Dokinq Affinliyi (Δ G) | Zülal RMSD (20 ns) | Liqand RMSD (20 ns) | Orta RMSF | Orta \(R_g\) | Orta H-Rabitəsi | Orta SASA | Əsas Katalitik Təmaslar |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| **KRAS (G12C/G12D)** | `-9.42 kcal/mol` | Sabit plato | `< 1.50 Å` | Aşağı | Sabit | Davamlı | Sabit | `THR58`, `ALA59`, `ARG68`, `MET72`, `TYR96` |
-| **MET Kinaza** | Yüksək affinlik | Sabit plato | `< 1.50 Å` | Aşağı | Sabit | Davamlı | Sabit | `MET1160` (Hinge), `ASP1222` (DFG), `LYS1110`, `TYR1230` |
-| **EGFR (T790M/L858R)** | Yüksək affinlik | `2.64 Å` | `1.33 Å` | `1.17 Å` | `20.65 Å` | `4.25` (maks. 9) | `162.8 nm²` | `GLU65` (3.52 Å), `MET69` (3.66 Å), `ASP158` (3.69 Å), `THR157` |
-
-> **Qeyd:** EGFR (T790M/L858R) kompleksi üzrə Əsas Komponentlər Analizi (**PCA**: `PC1 = 36.1%`, `PC2 = 21.3%`) və **2D Gibbs Sərbəst Enerji Landşaftı (FEL)** 20.0 ns boyunca vahid, dərin enerji minimumu (Δ G = 0.0 kJ/mol) nümayiş etdirərək Wogonoside-in ikiqat mutant EGFR kinazasını aktiv cibdə dönməz şəkildə kilidlədiyini təsdiqləyir.
-
----
-
-### 3. Rəqəmsal Patologiya — Human Protein Atlas (HPA) IHC Toxuma Analizi
-H-DAB rəng dekonvolyusiyası (`OpenCV` + `Scikit-Image`) vasitəsilə sağlam ağciyər alveolyar toxuması ilə ağciyər adenokarsinoması müqayisə edilmişdir:
-
-| Hədəf Zülal | Toxuma Vəziyyəti | Ümumi Hüceyrə Sıxlığı (`Cell_Density_%`) | Nüvə Sıxlığı (`Nuclear_Density_%`) | Zülal Ekspressiya Sahəsi (`Protein_DAB_Area_%`) | Orta DAB Optik Sıxlığı (`Mean_DAB_OD`) |
-| :--- | :--- | :---: | :---: | :---: | :---: |
-| **KRAS** | Sağlam Ağciyər | `11.43%` | `4.82%` | `0.01%` | `0.0211` |
-| **KRAS** | Ağciyər Xərçəngi | **`96.95%`** *(8.5× artım)* | **`10.97%`** *(2.3× artım)* | `0.02%` | `0.0155` |
-| **MET** | Sağlam Ağciyər | `18.16%` | `2.80%` | `1.24%` | `0.0333` |
-| **MET** | Ağciyər Xərçəngi | **`85.23%`** *(4.7× artım)* | **`23.45%`** *(8.4× artım)* | **`6.15%`** *(5.0× artım)* | `0.0369` |
-| **EGFR** | Sağlam Ağciyər | `45.43%` | `7.34%` | `0.01%` | `0.0077` |
-| **EGFR** | Ağciyər Xərçəngi | **`81.24%`** *(1.8× artım)* | **`16.64%`** *(2.3× artım)* | **`38.32%`** *(3832× artım)* | **`0.0882`** *(11.5× artım)* |
-
----
+5. **Rəqəmsal Patologiya / İmmunohistokimya (`HPA IHC`):** Sağlam ağciyər toxuması ilə ağciyər adenokarsinoması arasında hüceyrə sıxlığı və zülal ekspressiyasının kəmiyyət müqayisesi
 
 ## 📁 Repozitoriyanın Qovluq Strukturu
 
