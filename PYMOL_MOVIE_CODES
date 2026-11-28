@@ -1,0 +1,103 @@
+                                       EGFR/MET/KRAS MOVIE PREPARING CODES BY COLAB
+#!/usr/bin/env python3
+"""
+Project: Multi-Target Inhibition of KRAS, MET, and EGFR by Wogonoside
+Script:  20.0 ns MD Trajectory Processing & PBC-Corrected Multi-State PDB Generator for PyMOL
+Method:  Minimum Image Convention (MIC) Pocket Unwrapping + Solvent Stripping + C-alpha Superposition (MDTraj)
+Outputs:
+  - KRAS_WOGO_MOVIE.pdb (PBC-corrected 20.0 ns multi-state trajectory for PyMOL)
+  - MET_WOGO_MOVIE.pdb  (PBC-corrected 20.0 ns multi-state trajectory for PyMOL)
+  - EGFR_WOGO_MOVIE.pdb (PBC-corrected 20.0 ns multi-state trajectory for PyMOL)
+"""
+
+import os
+import numpy as np
+import mdtraj as md
+
+STD_AA = {
+    "ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY", "HIS", "ILE",
+    "LEU", "LYS", "MET", "PHE", "PRO", "SER", "THR", "TRP", "TYR", "VAL"
+}
+SOLVENT_IONS = {"HOH", "WAT", "NA", "CL", "NA+", "CL-", "K", "MG", "ZN", "ION"}
+
+SYSTEMS = [
+    {
+        "name": "KRAS_G12C",
+        "top_pdb": "./KRAS_G12C_WOGO/system_clean_KRAS.pdb",
+        "traj_dcd": "./KRAS_G12C_WOGO/trajectory_20ns_KRAS.dcd",
+        "out_pdb": "./PyMOL_Movies/KRAS_WOGO_MOVIE.pdb"
+    },
+    {
+        "name": "MET",
+        "top_pdb": "./MET_WOGO/system_clean_MET.pdb",
+        "traj_dcd": "./MET_WOGO/trajectory_20ns_MET.dcd",
+        "out_pdb": "./PyMOL_Movies/MET_WOGO_MOVIE.pdb"
+    },
+    {
+        "name": "EGFR_T790M_L858R",
+        "top_pdb": "./EGFR_T790M_L858R_WOGO/system_clean_EGFR.pdb",
+        "traj_dcd": "./EGFR_T790M_L858R_WOGO/trajectory_20ns_EGFR_FULL.dcd",
+        "out_pdb": "./PyMOL_Movies/EGFR_WOGO_MOVIE.pdb"
+    }
+]
+
+os.makedirs("./PyMOL_Movies", exist_ok=True)
+
+
+def export_pymol_movie_pdb(sys_cfg):
+    name = sys_cfg["name"]
+    top_pdb = sys_cfg["top_pdb"]
+    traj_dcd = sys_cfg["traj_dcd"]
+    out_pdb = sys_cfg["out_pdb"]
+
+    if not (os.path.exists(top_pdb) and os.path.exists(traj_dcd)):
+        print(f"[SKIP] Missing input files for {name}: {top_pdb} or {traj_dcd}")
+        return
+
+    print(f"[INFO] Loading 20.0 ns trajectory for {name}...")
+    traj = md.load(traj_dcd, top=top_pdb)
+
+    prot_idx = np.array([a.index for a in traj.topology.atoms if a.residue.name in STD_AA], dtype=int)
+    wogo_res = [r for r in traj.topology.residues if r.name not in STD_AA and r.name not in SOLVENT_IONS][-1]
+    lig_idx = np.array([a.index for a in wogo_res.atoms], dtype=int)
+
+    box = traj.unitcell_lengths
+    xyz = traj.xyz.copy()
+
+    # 1. Reconstruct intact ligand coordinates in Frame 0 & identify top-30 binding pocket protein atoms
+    L0 = box.take(0, axis=0)
+    ref0 = xyz[0, int(lig_idx.item(0))]
+    for a in lig_idx[1:]:
+        xyz[0, int(a)] -= L0 * np.round((xyz[0, int(a)] - ref0) / L0)
+    lig0_center = xyz[0, lig_idx].mean(axis=0)
+
+    d0 = xyz[0, prot_idx] - lig0_center
+    d0 -= L0 * np.round(d0 / L0)
+    pocket_atoms = prot_idx[np.argsort(np.linalg.norm(d0, axis=1))[:30]]
+
+    # 2. Apply Minimum Image Convention (MIC) across all frames to prevent PBC boundary jumps
+    for i in range(traj.n_frames):
+        L = box[i]
+        ref_i = xyz[i, int(lig_idx.item(0))]
+        for a in lig_idx[1:]:
+            xyz[i, int(a)] -= L * np.round((xyz[i, int(a)] - ref_i) / L)
+        lig_c = xyz[i, lig_idx].mean(axis=0)
+        pkt_c = xyz[i, pocket_atoms].mean(axis=0)
+        xyz[i, lig_idx] += -L * np.round((lig_c - pkt_c) / L)
+
+    traj.xyz = xyz
+
+    # 3. Strip water/ions and align all trajectory frames to Frame 0 via C-alpha superposition
+    keep_idx = np.concatenate([prot_idx, lig_idx])
+    traj_clean = traj.atom_slice(keep_idx)
+    ca_idx = np.array([a.index for a in traj_clean.topology.atoms if a.name == "CA"], dtype=int)
+    traj_clean.superpose(traj_clean, frame=0, atom_indices=ca_idx)
+
+    # 4. Save multi-state PDB file ready for PyMOL movie rendering
+    traj_clean.save_pdb(out_pdb)
+    print(f"[DONE] Saved {traj_clean.n_frames}-frame PBC-corrected movie PDB -> {out_pdb}\n")
+
+
+if __name__ == "__main__":
+    for cfg in SYSTEMS:
+        export_pymol_movie_pdb(cfg)
