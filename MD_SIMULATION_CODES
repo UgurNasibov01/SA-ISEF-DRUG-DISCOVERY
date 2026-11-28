@@ -653,7 +653,7 @@ def analyze_met_trajectory(
     plt.tight_layout()
     plt.savefig(os.path.join(work_dir, "MET_FINAL_20ns_PCA.png"), dpi=300)
     plt.close()
-
+  
     H, xedges, yedges = np.histogram2d(pc1, pc2, bins=20, density=True)
     H = gaussian_filter(H.T, sigma=1.0)
     dG = np.clip(-8.314462618e-3 * 310.0 * np.log(np.maximum(H, 1e-12) / np.max(H)), 0, 6.5)
@@ -667,8 +667,10 @@ def analyze_met_trajectory(
     plt.xlabel(f"PC1 ({v1:.1f}%)")
     plt.ylabel(f"PC2 ({v2:.1f}%)")
     plt.tight_layout()
-    plt.savefig(os.path.join(work_dir, "MET_FINAL_20ns_FEL.png"), dpi=300)
+    plt.savefig(os.path.join(work_dir, "KRAS_FINAL_20ns_FEL.png"), dpi=300)
     plt.close()
+
+ 
 
     print(
         f"MET Kinase Summary (20 ns): Prot RMSD={rmsd_prot.mean():.2f} A | "
@@ -767,4 +769,94 @@ out_img = "/content/drive/MyDrive/KRAS_G12C_WOGO/KRAS_PyMOL_Interaction_Profile.
 plt.savefig(out_img, dpi=300)
 plt.close()
 display(Image(filename=out_img))
+                                 EGFR T790M/L858R SIMULYASIYA KODU                                         
+                      EGFR SIMULYASIYA KODU
+import os
+import sys
+from pdbfixer import PDBFixer
+from openmm.app import *
+from openmm import *
+from openmm.unit import *
+from openff.toolkit.topology import Molecule
+from openmmforcefields.generators import SystemGenerator
+
+WORK_DIR = "./EGFR_WOGO"
+RAW_PDB = os.path.join(WORK_DIR, "EGFR_WOGO_READY_FOR_MD.pdb")
+WOGONOSIDE_SMILES = "COC1=C(C2=C(C(=O)C=C(O2)C3=CC=CC=C3)C(=C1O[C@H]4[C@@H]([C@H]([C@@H]([C@H](O4)C(=O)O)O)O)O)O)O"
+STD_AA = {"ALA","ARG","ASN","ASP","CYS","GLN","GLU","GLY","HIS","ILE",
+          "LEU","LYS","MET","PHE","PRO","SER","THR","TRP","TYR","VAL"}
+
+# 1. Extract EGFR Kinase Domain and Wogonoside Ligand
+prot_pdb_path = os.path.join(WORK_DIR, "temp_protein_EGFR.pdb")
+lig_pdb_path = os.path.join(WORK_DIR, "temp_ligand_EGFR.pdb")
+
+with open(RAW_PDB, "r") as fin, open(prot_pdb_path, "w") as fp, open(lig_pdb_path, "w") as fl:
+    for line in fin:
+        if line.startswith("ATOM") and line[17:20].strip() in STD_AA:
+            fp.write(line)
+        elif line.startswith("HETATM") and line[17:20].strip() not in ("HOH", "WAT", "NA", "CL", "MG", "ZN", "SO4"):
+            fl.write(line)
+    fp.write("END\n")
+    fl.write("END\n")
+
+# 2. Repair Protein Structure with PDBFixer
+fixer = PDBFixer(filename=prot_pdb_path)
+fixer.findMissingResidues()
+fixer.missingResidues = {}
+fixer.findNonstandardResidues()
+fixer.replaceNonstandardResidues()
+fixer.removeHeterogens(keepWater=False)
+fixer.findMissingAtoms()
+fixer.addMissingAtoms()
+fixer.addMissingHydrogens(7.4)
+
+fixed_prot = os.path.join(WORK_DIR, "protein_fixed_EGFR.pdb")
+with open(fixed_prot, "w") as f:
+    PDBFile.writeFile(fixer.topology, fixer.positions, f)
+
+# 3. Parameterize Wogonoside & Solvate in TIP3P + 0.15 M NaCl
+prot_pdb = PDBFile(fixed_prot)
+lig_mol = Molecule.from_pdb_and_smiles(lig_pdb_path, WOGONOSIDE_SMILES, allow_undefined_stereo=True)
+lig_mol.assign_partial_charges(partial_charge_method="gasteiger")
+
+lig_h_pdb = os.path.join(WORK_DIR, "temp_lig_h_EGFR.pdb")
+lig_mol.to_file(lig_h_pdb, file_format="pdb")
+lig_omm = PDBFile(lig_h_pdb)
+
+modeller = Modeller(prot_pdb.topology, prot_pdb.positions)
+modeller.add(lig_omm.topology, lig_omm.positions)
+
+system_generator = SystemGenerator(
+    forcefields=("amber/ff14SB.xml", "amber/tip3p_standard.xml"),
+    small_molecule_forcefield="gaff-2.11",
+    molecules=(lig_mol,),
+    forcefield_kwargs={"constraints": HBonds, "hydrogenMass": 4*amu}
+)
+
+modeller.addSolvent(system_generator.forcefield, model="tip3p", padding=1.0*nanometers, ionicStrength=0.15*molar)
+sys_clean_pdb = os.path.join(WORK_DIR, "system_clean_EGFR.pdb")
+with open(sys_clean_pdb, "w") as f:
+    PDBFile.writeFile(modeller.topology, modeller.positions, f)
+
+# 4. Run 20.0 ns NPT Production MD (310 K, 1 bar)
+system = system_generator.create_system(modeller.topology)
+system.addForce(MonteCarloBarostat(1*bar, 310*kelvin))
+
+integrator = LangevinMiddleIntegrator(310*kelvin, 1/picosecond, 0.002*picoseconds)
+platform = Platform.getPlatformByName("CUDA")
+simulation = Simulation(modeller.topology, system, integrator, platform)
+simulation.context.setPositions(modeller.positions)
+
+simulation.minimizeEnergy(maxIterations=3000)
+simulation.context.setVelocitiesToTemperature(310*kelvin)
+simulation.step(50000)  # 100 ps equilibration
+
+total_steps = 10000000  # 20.0 ns
+dcd_out = os.path.join(WORK_DIR, "trajectory_20ns_EGFR.dcd")
+simulation.reporters.append(DCDReporter(dcd_out, 15000))
+simulation.reporters.append(StateDataReporter(sys.stdout, 10000, progress=True, remainingTime=True, speed=True, temperature=True, totalSteps=total_steps))
+
+simulation.step(total_steps)
+print("EGFR + Wogonoside 20.0 ns MD completed successfully.")
+
                                   
