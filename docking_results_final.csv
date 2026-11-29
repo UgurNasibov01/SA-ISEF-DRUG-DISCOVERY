@@ -20,6 +20,7 @@ EGFR,tazettine,-6.756
 EGFR,ungeremine,-7.557
 EGFR,vittatine,-6.965
 EGFR,wogonoside,-8.418
+EGFR,osimertinib,-7975
 KRAS,11-Hydroxyvittatine,-7.566
 KRAS,8-O-Demethylmaritidine,-8.363
 KRAS,baicalein,-8.713
@@ -41,6 +42,7 @@ KRAS,tazettine,-8.529
 KRAS,ungeremine,-8.83
 KRAS,vittatine,-8.746
 KRAS,wogonoside,-9.577
+KRAS,sotorasib,-10.637
 MET_3F66,11-Hydroxyvittatine,-8.204
 MET_3F66,8-O-Demethylmaritidine,-7.89
 MET_3F66,baicalein,-8.116
@@ -62,3 +64,4 @@ MET_3F66,tazettine,-8.169
 MET_3F66,ungeremine,-8.928
 MET_3F66,vittatine,-8.535
 MET_3F66,wogonoside,-9.143
+MET_3F66,crizotinib,-8.870
