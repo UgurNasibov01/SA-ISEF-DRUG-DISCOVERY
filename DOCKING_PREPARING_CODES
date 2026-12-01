@@ -1,6 +1,10 @@
+                                     Docking Parametrleri
+--exhaustiveness 32 `
+--num_modes 10 `
+--energy_range 4 `
+--seed 1021621096
+
 cd "C:\Users\ACER\Downloads\isef project"
-
-
 2. KRAS G12C zülalının hazırlanması
 2.1. KRAS strukturundan OHY ligandının çıxarılması
 Get-Content KRAS_G12C.pdb | Where-Object { $_ -notmatch "OHY" } | Set-Content KRAS_G12C_noOHY.pdb
@@ -35,12 +39,25 @@ size_z = 20
 
 4. KRAS üçün docking
 Catechin ilə ilk sınaq:
-.\Vina.exe --config KRAS_config.txt --ligand Catechin.pdbqt --out KRAS_Catechin_out.pdbqt
-
+.\Vina.exe --config KRAS_config.txt --ligand Catechin.pdbqt --exhaustiveness 32 --num_modes 10 --energy_range 4 --seed 1021621096 --out KRAS_Catechin_out.pdbqt
 
 Qalan ligandların avtomatik docking edilməsi:
-Get-ChildItem *.pdbqt | Where-Object {$_.Name -notlike "*_out.pdbqt" -and $_.Name -notlike "*receptor.pdbqt"} | Where-Object {$_.Name -ne "catechin.pdbqt"} | ForEach-Object { .\Vina.exe --config KRAS_config.txt --ligand $_.FullName --out "KRAS_$($_.BaseName)_out.pdbqt" }
-
+Get-ChildItem *.pdbqt |
+Where-Object {
+    $_.Name -notlike "*_out.pdbqt" -and
+    $_.Name -notlike "*receptor.pdbqt" -and
+    $_.Name -ne "catechin.pdbqt"
+} |
+ForEach-Object {
+    .\Vina.exe `
+        --config KRAS_config.txt `
+        --ligand $_.FullName `
+        --exhaustiveness 32 `
+        --num_modes 10 `
+        --energy_range 4 `
+        --seed 1021621096 `
+        --out "KRAS_$($_.BaseName)_out.pdbqt"
+}
 
 5. MET zülalının hazırlanması
 5.1. MET strukturunun ASCII formatına çevrilməsi
@@ -72,12 +89,26 @@ size_z = 20
 
 7. MET üçün docking
 Catechin ilə ilk sınaq:
-.\Vina.exe --config MET_3F66_config.txt --ligand Catechin.pdbqt --out MET_3F66_Catechin_out.pdbqt
+.\Vina.exe --config MET_3F66_config.txt --ligand Catechin.pdbqt --exhaustiveness 32 --num_modes 10 --energy_range 4 --seed 1021621096 --out MET_3F66_Catechin_out.pdbqt
 
 
 Qalan ligandların avtomatik docking edilməsi:
-Get-ChildItem *.pdbqt | Where-Object {$_.Name -notlike "*_out.pdbqt" -and $_.Name -notlike "*receptor.pdbqt"} | Where-Object {$_.Name -ne "catechin.pdbqt"} | ForEach-Object { .\Vina.exe --config MET_3F66_config.txt --ligand $_.FullName --out "MET_3F66_$($_.BaseName)_out.pdbqt" }
-
+Get-ChildItem *.pdbqt |
+Where-Object {
+    $_.Name -notlike "*_out.pdbqt" -and
+    $_.Name -notlike "*receptor.pdbqt" -and
+    $_.Name -ne "catechin.pdbqt"
+} |
+ForEach-Object {
+    .\Vina.exe `
+        --config MET_3F66_config.txt `
+        --ligand $_.FullName `
+        --exhaustiveness 32 `
+        --num_modes 10 `
+        --energy_range 4 `
+        --seed 1021621096 `
+        --out "MET_3F66_$($_.BaseName)_out.pdbqt"
+}
 
 8. EGFR zülalının hazırlanması
 8.1. EGFR strukturunun ASCII formatına çevrilməsi
@@ -109,12 +140,26 @@ size_z = 20
 
 10. EGFR üçün docking
 Catechin ilə ilk sınaq:
-.\Vina.exe --config EGFR_config.txt --ligand Catechin.pdbqt --out EGFR_Catechin_out.pdbqt
+.\Vina.exe --config EGFR_config.txt --ligand Catechin.pdbqt --exhaustiveness 32 --num_modes 10 --energy_range 4 --seed 1021621096 --out EGFR_Catechin_out.pdbqt
 
 
 Qalan ligandların avtomatik docking edilməsi:
-Get-ChildItem *.pdbqt | Where-Object {$_.Name -notlike "*_out.pdbqt" -and $_.Name -notlike "*receptor.pdbqt"} | Where-Object {$_.Name -ne "catechin.pdbqt"} | ForEach-Object { .\Vina.exe --config EGFR_config.txt --ligand $_.FullName --out "EGFR_$($_.BaseName)_out.pdbqt" }
-
+Get-ChildItem *.pdbqt |
+Where-Object {
+    $_.Name -notlike "*_out.pdbqt" -and
+    $_.Name -notlike "*receptor.pdbqt" -and
+    $_.Name -ne "catechin.pdbqt"
+} |
+ForEach-Object {
+    .\Vina.exe `
+        --config EGFR_config.txt `
+        --ligand $_.FullName `
+        --exhaustiveness 32 `
+        --num_modes 10 `
+        --energy_range 4 `
+        --seed 1021621096 `
+        --out "EGFR_$($_.BaseName)_out.pdbqt"
+}
 
 11. Ligandların SDF-dən PDBQT formatına çevrilməsi
 İstifadə etdiyimiz Meeko əmri:
